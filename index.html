@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Business Tracker 🎵</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', system-ui, sans-serif; background: #FDF8F2; color: #2C2C3A; }
+    input, select, textarea { font-family: inherit; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f1f1; }
+    ::-webkit-scrollbar-thumb { background: #ccc; border-radius: 3px; }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+// ── Palette ──────────────────────────────────────────────────────────────────
+const C = {
+  coral: "#E8644A", teal: "#3A9E8F", marigold: "#F0A500",
+  cream: "#FDF8F2", ink: "#2C2C3A", mist: "#EEF4F3",
+  soft: "#F7F0E8", border: "#DDD5CB", white: "#FFFFFF",
+  danger: "#C0392B", success: "#27AE60",
+};
+
+const INCOME_CATEGORIES = [
+  "Parent-Toddler Classes",
+  "Online Sessions – Mothers (Expecting & Returning)",
+  "Music Teaching (School)",
+  "Book Sales",
+  "Events & Pop-ups",
+  "Other",
+];
+const EXPENSE_CATEGORIES = [
+  "Venue Cost", "Revenue Share", "Consumables",
+  "Capital / Enduring Assets", "Musical Instruments",
+  "Sensory Play Toys", "License Fee", "Marketing", "Travel", "Other",
+];
+const LOCATIONS = ["Centre A","Centre B","Centre C","Online","School","Events / Pop-up","Other"];
+const PERIODS = ["Weekly","Fortnightly","Monthly","Quarterly","All Time"];
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+const uid = () => Math.random().toString(36).slice(2,9);
+const fmt = n => new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:0}).format(n||0);
+const fmtDate = d => d ? new Date(d).toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"}) : "—";
+const today = () => new Date().toISOString().slice(0,10);
+
+function periodRange(period) {
+  const now = new Date(); let start = new Date(now);
+  if (period==="Weekly") start.setDate(now.getDate()-7);
+  else if (period==="Fortnightly") start.setDate(now.getDate()-14);
+  else if (period==="Monthly") start.setMonth(now.getMonth()-1);
+  else if (period==="Quarterly") start.setMonth(now.getMonth()-3);
+  else return null;
+  return start;
+}
+function inPeriod(dateStr, period) {
+  if (period==="All Time") return true;
+  const start = periodRange(period);
+  const d = new Date(dateStr);
+  return d >= start && d <= new Date();
+}
+
+// ── API helpers ───────────────────────────────────────────────────────────────
+const api = {
+  get: (path) => fetch(path).then(r => r.json()),
+  post: (path, body) => fetch(path, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json()),
+  patch: (path, body) => fetch(path, {method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json()),
+  del: (path) => fetch(path, {method:"DELETE"}).then(r=>r.json()),
+};
+
+// ── Root App ──────────────────────────────────────────────────────────────────
+function App() {
+  const [tab, setTab] = useState("dashboard");
+  const [income, setIncome] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    Promise.all([api.get("/api/income"), api.get("/api/expenses"), api.get("/api/invoices")])
+      .then(([i,e,v]) => { setIncome(i); setExpenses(e); setInvoices(v); setLoaded(true); })
+      .catch(() => setLoaded(true));
+  }, []);
+
+  const withSave = (fn) => async (...args) => { setSaving(true); await fn(...args); setSaving(false); };
+
+  const addIncome = withSave(async (item) => { await api.post("/api/income", item); setIncome(prev => [item, ...prev]); });
+  const delIncome = withSave(async (id) => { await api.del(`/api/income/${id}`); setIncome(prev => prev.filter(x=>x.id!==id)); });
+  const addExpense = withSave(async (item) => { await api.post("/api/expenses", item); setExpenses(prev => [item, ...prev]); });
+  const delExpense = withSave(async (id) => { await api.del(`/api/expenses/${id}`); setExpenses(prev => prev.filter(x=>x.id!==id)); });
+  const addInvoice = withSave(async (item) => { await api.post("/api/invoices", item); setInvoices(prev => [item, ...prev]); });
+  const updateInvoice = withSave(async (id, patch) => {
+    await api.patch(`/api/invoices/${id}`, patch);
+    setInvoices(prev => prev.map(x => x.id===id ? {...x,...patch} : x));
+  });
+  const delInvoice = withSave(async (id) => { await api.del(`/api/invoices/${id}`); setInvoices(prev => prev.filter(x=>x.id!==id)); });
+
+  if (!loaded) return (
+    <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:C.cream,fontFamily:"Georgia,serif",color:C.ink,flexDirection:"column",gap:12}}>
+      <div style={{fontSize:40}}>🎵</div>
+      <div>Loading your tracker…</div>
+    </div>
+  );
+
+  const tabs = [
+    {id:"dashboard",label:"📊 Dashboard"},
+    {id:"income",label:"💰 Income"},
+    {id:"expenses",label:"🧾 Expenses"},
+    {id:"invoices",label:"📋 Invoices & TDS"},
+    {id:"reports",label:"📈 Reports"},
+  ];
+
+  return (
+    <div style={{minHeight:"100vh",background:C.cream}}>
+      {/* Header */}
+      <div style={{background:C.teal,color:C.white,padding:"12px 20px",display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+        <span style={{fontSize:28}}>🎵</span>
+        <div style={{flex:1}}>
+          <div style={{fontFamily:"Georgia,serif",fontSize:20,fontWeight:"bold"}}>My Business Tracker</div>
+          <div style={{fontSize:12,opacity:0.85}}>Income · Expenses · Invoices · P&L</div>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          {saving && <span style={{fontSize:11,opacity:0.8,background:"rgba(0,0,0,0.2)",padding:"3px 8px",borderRadius:12}}>💾 Saving…</span>}
+          <a href="/api/export" style={{background:"rgba(255,255,255,0.2)",border:"1px solid rgba(255,255,255,0.4)",color:C.white,padding:"6px 12px",borderRadius:6,fontSize:12,fontWeight:600,textDecoration:"none"}}>
+            📥 Export Backup
+          </a>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{display:"flex",background:C.white,borderBottom:`2px solid ${C.border}`,overflowX:"auto"}}>
+        {tabs.map(t => (
+          <button key={t.id} onClick={()=>setTab(t.id)} style={{
+            padding:"12px 16px",border:"none",background:"none",cursor:"pointer",whiteSpace:"nowrap",
+            fontWeight:tab===t.id?700:400,color:tab===t.id?C.coral:C.ink,
+            borderBottom:tab===t.id?`3px solid ${C.coral}`:"3px solid transparent",
+            fontSize:14,transition:"all 0.15s"
+          }}>{t.label}</button>
+        ))}
+      </div>
+
+      {/* Content */}
+      <div style={{padding:"20px 16px",maxWidth:960,margin:"0 auto"}}>
+        {tab==="dashboard" && <Dashboard income={income} expenses={expenses} invoices={invoices}/>}
+        {tab==="income" && <IncomeTab income={income} addIncome={addIncome} delIncome={delIncome}/>}
+        {tab==="expenses" && <ExpensesTab expenses={expenses} addExpense={addExpense} delExpense={delExpense}/>}
+        {tab==="invoices" && <InvoicesTab invoices={invoices} addInvoice={addInvoice} updateInvoice={updateInvoice} delInvoice={delInvoice}/>}
+        {tab==="reports" && <ReportsTab income={income} expenses={expenses} invoices={invoices}/>}
+      </div>
+    </div>
+  );
+}
+
+// ── Dashboard ─────────────────────────────────────────────────────────────────
+function Dashboard({income,expenses,invoices}) {
+  const [period,setPeriod]=useState("Monthly");
+  const fi=income.filter(x=>inPeriod(x.date,period));
+  const fe=expenses.filter(x=>inPeriod(x.date,period));
+  const totalInc=fi.reduce((s,x)=>s+x.amount,0);
+  const totalExp=fe.reduce((s,x)=>s+x.amount,0);
+  const pnl=totalInc-totalExp;
+  const pending=invoices.filter(x=>x.status!=="Paid");
+  const pendingAmt=pending.reduce((s,x)=>s+(x.amount-(x.paidAmount||0)),0);
+  const totalTDS=invoices.reduce((s,x)=>s+(x.tdsDeducted||0),0);
+  const byCat={};
+  fi.forEach(x=>{byCat[x.category]=(byCat[x.category]||0)+x.amount;});
+  return (
+    <div>
+      <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20,flexWrap:"wrap"}}>
+        <h2 style={{margin:0,fontFamily:"Georgia,serif",fontSize:22}}>Overview</h2>
+        <PeriodPicker value={period} onChange={setPeriod}/>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))",gap:12,marginBottom:24}}>
+        <KpiCard label="Total Income" value={fmt(totalInc)} color={C.teal} icon="💰"/>
+        <KpiCard label="Total Expenses" value={fmt(totalExp)} color={C.marigold} icon="🧾"/>
+        <KpiCard label="Net P&L" value={fmt(pnl)} color={pnl>=0?C.success:C.danger} icon={pnl>=0?"📈":"📉"}/>
+        <KpiCard label="Pending Invoices" value={fmt(pendingAmt)} color={C.coral} icon="📋" sub={`${pending.length} invoice(s)`}/>
+        <KpiCard label="TDS (All Time)" value={fmt(totalTDS)} color="#7B5EA7" icon="🏛️" sub="Collect receipts"/>
+      </div>
+      {Object.keys(byCat).length>0 && (
+        <Section title={`Income by Category (${period})`}>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:10}}>
+            {Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([cat,amt])=>(
+              <div key={cat} style={{background:C.white,border:`1px solid ${C.border}`,borderRadius:8,padding:"10px 14px",display:"flex",justifyContent:"space-between"}}>
+                <span style={{fontSize:13}}>{cat}</span>
+                <b style={{color:C.teal}}>{fmt(amt)}</b>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+      <Section title="Recent Income">
+        <SimpleTable cols={["Date","Category","Location","Notes","Amount"]}
+          rows={[...income].slice(0,5).map(x=>[fmtDate(x.date),x.category,x.location,x.notes||"—",<b style={{color:C.teal}}>{fmt(x.amount)}</b>])}
+          empty="No income yet." />
+      </Section>
+    </div>
+  );
+}
+
+// ── Income Tab ────────────────────────────────────────────────────────────────
+function IncomeTab({income,addIncome,delIncome}) {
+  const empty={date:today(),category:INCOME_CATEGORIES[0],location:LOCATIONS[0],amount:"",notes:"",source:"Manual",isCash:false};
+  const [form,setForm]=useState(empty);
+  const [csvText,setCsvText]=useState("");
+  const [csvMode,setCsvMode]=useState(false);
+  const [search,setSearch]=useState("");
+  const [busy,setBusy]=useState(false);
+
+  const submit = async () => {
+    if(!form.amount||isNaN(parseFloat(form.amount)))return alert("Enter a valid amount.");
+    setBusy(true);
+    await addIncome({...form,amount:parseFloat(form.amount),id:uid()});
+    setForm(empty); setBusy(false);
+  };
+
+  const importCsv = async () => {
+    const lines=csvText.trim().split("\n").filter(Boolean);
+    let count=0;
+    for(const line of lines){
+      const parts=line.split(",").map(s=>s.trim().replace(/^"|"$/g,""));
+      if(parts.length<3)continue;
+      const[date,notes,rawAmt,category,location]=parts;
+      const amount=parseFloat(rawAmt.replace(/[^\d.-]/g,""));
+      if(isNaN(amount)||amount<=0)continue;
+      await addIncome({id:uid(),date:date||today(),notes,amount,source:"Bank Import",category:category||"Other",location:location||"Other",isCash:false});
+      count++;
+    }
+    setCsvText(""); setCsvMode(false);
+    alert(`Imported ${count} transaction(s).`);
+  };
+
+  const filtered=income.filter(x=>!search||x.notes?.toLowerCase().includes(search.toLowerCase())||x.category.toLowerCase().includes(search.toLowerCase())||x.location.toLowerCase().includes(search.toLowerCase()));
+
+  return (
+    <div>
+      <h2 style={{fontFamily:"Georgia,serif",marginTop:0}}>Income</h2>
+      <div style={{display:"flex",gap:10,marginBottom:16}}>
+        <Btn onClick={()=>setCsvMode(false)} variant={!csvMode?"primary":"ghost"}>+ Manual Entry</Btn>
+        <Btn onClick={()=>setCsvMode(true)} variant={csvMode?"primary":"ghost"}>📂 Import Bank CSV</Btn>
+      </div>
+      {!csvMode ? (
+        <Card style={{marginBottom:20}}>
+          <h3 style={{margin:"0 0 14px",fontSize:15,color:C.teal}}>Add Income</h3>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10}}>
+            <Field label="Date"><input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})} style={iSt}/></Field>
+            <Field label="Category"><select value={form.category} onChange={e=>setForm({...form,category:e.target.value})} style={iSt}>{INCOME_CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></Field>
+            <Field label="Location"><select value={form.location} onChange={e=>setForm({...form,location:e.target.value})} style={iSt}>{LOCATIONS.map(l=><option key={l}>{l}</option>)}</select></Field>
+            <Field label="Amount (₹)"><input type="number" placeholder="0" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})} style={iSt}/></Field>
+            <Field label="Notes"><input type="text" placeholder="e.g. April batch" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})} style={iSt}/></Field>
+            <Field label="Source"><select value={form.source} onChange={e=>setForm({...form,source:e.target.value})} style={iSt}><option>Manual</option><option>Bank Import</option></select></Field>
+          </div>
+          <label style={{display:"flex",alignItems:"center",gap:8,marginTop:10,fontSize:13}}>
+            <input type="checkbox" checked={form.isCash} onChange={e=>setForm({...form,isCash:e.target.checked})}/> Cash income
+          </label>
+          <div style={{marginTop:14}}><Btn onClick={submit} variant="primary" disabled={busy}>{busy?"Saving…":"Add Income"}</Btn></div>
+        </Card>
+      ):(
+        <Card style={{marginBottom:20}}>
+          <h3 style={{margin:"0 0 8px",fontSize:15,color:C.teal}}>Paste Bank Export (CSV)</h3>
+          <p style={{fontSize:12,color:"#888",margin:"0 0 10px"}}>Columns: <code>date, description, amount, category (opt), location (opt)</code></p>
+          <textarea value={csvText} onChange={e=>setCsvText(e.target.value)} rows={5} placeholder={"2024-06-01, Toddler class Centre A, 4500, Parent-Toddler Classes, Centre A"} style={{...iSt,width:"100%",fontFamily:"monospace",fontSize:12}}/>
+          <div style={{marginTop:10}}><Btn onClick={importCsv} variant="primary">Import</Btn></div>
+        </Card>
+      )}
+      <div style={{display:"flex",gap:10,marginBottom:12,alignItems:"center"}}>
+        <input type="text" placeholder="Search…" value={search} onChange={e=>setSearch(e.target.value)} style={{...iSt,maxWidth:240}}/>
+        <span style={{fontSize:13,color:"#888"}}>{filtered.length} records</span>
+      </div>
+      <SimpleTable cols={["Date","Category","Location","Notes","Source","Cash?","Amount",""]}
+        rows={filtered.map(x=>[
+          fmtDate(x.date),x.category,x.location,x.notes||"—",
+          <span style={{fontSize:11,background:x.source==="Bank Import"?C.mist:C.soft,padding:"2px 6px",borderRadius:4}}>{x.source}</span>,
+          x.isCash?"💵":"—",
+          <b style={{color:C.teal}}>{fmt(x.amount)}</b>,
+          <button onClick={()=>{if(confirm("Delete?"))delIncome(x.id);}} style={{background:"none",border:"none",cursor:"pointer",color:C.danger,fontSize:14}}>✕</button>
+        ])}
+        empty="No income recorded yet."
+      />
+    </div>
+  );
+}
+
+// ── Expenses Tab ──────────────────────────────────────────────────────────────
+function ExpensesTab({expenses,addExpense,delExpense}) {
+  const empty={date:today(),category:EXPENSE_CATEGORIES[0],location:LOCATIONS[0],amount:"",notes:"",vendor:""};
+  const [form,setForm]=useState(empty);
+  const [busy,setBusy]=useState(false);
+
+  const submit = async () => {
+    if(!form.amount||isNaN(parseFloat(form.amount)))return alert("Enter a valid amount.");
+    setBusy(true);
+    await addExpense({...form,amount:parseFloat(form.amount),id:uid()});
+    setForm(empty); setBusy(false);
+  };
+
+  return (
+    <div>
+      <h2 style={{fontFamily:"Georgia,serif",marginTop:0}}>Expenses</h2>
+      <Card style={{marginBottom:20}}>
+        <h3 style={{margin:"0 0 14px",fontSize:15,color:C.coral}}>Add Expense</h3>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10}}>
+          <Field label="Date"><input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})} style={iSt}/></Field>
+          <Field label="Category"><select value={form.category} onChange={e=>setForm({...form,category:e.target.value})} style={iSt}>{EXPENSE_CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></Field>
+          <Field label="Location"><select value={form.location} onChange={e=>setForm({...form,location:e.target.value})} style={iSt}>{LOCATIONS.map(l=><option key={l}>{l}</option>)}</select></Field>
+          <Field label="Amount (₹)"><input type="number" placeholder="0" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})} style={iSt}/></Field>
+          <Field label="Vendor / Payee"><input type="text" placeholder="e.g. Townhall Centre" value={form.vendor} onChange={e=>setForm({...form,vendor:e.target.value})} style={iSt}/></Field>
+          <Field label="Notes"><input type="text" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})} style={iSt}/></Field>
+        </div>
+        <div style={{marginTop:14}}><Btn onClick={submit} variant="danger" disabled={busy}>{busy?"Saving…":"Add Expense"}</Btn></div>
+      </Card>
+      <SimpleTable cols={["Date","Category","Location","Vendor","Notes","Amount",""]}
+        rows={[...expenses].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>[
+          fmtDate(x.date),x.category,x.location,x.vendor||"—",x.notes||"—",
+          <b style={{color:C.danger}}>{fmt(x.amount)}</b>,
+          <button onClick={()=>{if(confirm("Delete?"))delExpense(x.id);}} style={{background:"none",border:"none",cursor:"pointer",color:C.danger,fontSize:14}}>✕</button>
+        ])}
+        empty="No expenses recorded yet."
+      />
+    </div>
+  );
+}
+
+// ── Invoices Tab ──────────────────────────────────────────────────────────────
+function InvoicesTab({invoices,addInvoice,updateInvoice,delInvoice}) {
+  const emptyInv={date:today(),dueDate:"",client:"",description:"",category:INCOME_CATEGORIES[0],amount:"",status:"Raised",paidAmount:0,tdsDeducted:0,paidDate:"",notes:""};
+  const [form,setForm]=useState(emptyInv);
+  const [payForm,setPayForm]=useState(null);
+  const [filter,setFilter]=useState("All");
+  const [busy,setBusy]=useState(false);
+
+  const submit = async () => {
+    if(!form.amount||isNaN(parseFloat(form.amount)))return alert("Enter invoice amount.");
+    if(!form.client)return alert("Enter client name.");
+    setBusy(true);
+    await addInvoice({...form,amount:parseFloat(form.amount),paidAmount:0,tdsDeducted:0,id:uid(),invoiceNo:`INV-${Date.now().toString().slice(-6)}`});
+    setForm(emptyInv); setBusy(false);
+  };
+
+  const logPayment = async () => {
+    if(!payForm)return;
+    const paid=parseFloat(payForm.paidAmount)||0;
+    const tds=parseFloat(payForm.tdsDeducted)||0;
+    const status=paid+tds>=payForm.invoiceAmount?"Paid":"Partial";
+    await updateInvoice(payForm.id,{paidAmount:paid,tdsDeducted:tds,paidDate:payForm.paidDate,status});
+    setPayForm(null);
+  };
+
+  const filtered=invoices.filter(x=>filter==="All"||x.status===filter).sort((a,b)=>b.date.localeCompare(a.date));
+  const totalTDSAll=invoices.reduce((s,x)=>s+(x.tdsDeducted||0),0);
+
+  return (
+    <div>
+      <h2 style={{fontFamily:"Georgia,serif",marginTop:0}}>Invoices & TDS Tracker</h2>
+      {totalTDSAll>0&&(
+        <div style={{background:"#EDE7F6",border:"1px solid #B39DDB",borderRadius:8,padding:"10px 16px",marginBottom:16,fontSize:13}}>
+          🏛️ <b>Total TDS deducted: {fmt(totalTDSAll)}</b> — collect Form 16A from each client.
+        </div>
+      )}
+      <Card style={{marginBottom:20}}>
+        <h3 style={{margin:"0 0 14px",fontSize:15,color:C.teal}}>Raise New Invoice</h3>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10}}>
+          <Field label="Invoice Date"><input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})} style={iSt}/></Field>
+          <Field label="Due Date"><input type="date" value={form.dueDate} onChange={e=>setForm({...form,dueDate:e.target.value})} style={iSt}/></Field>
+          <Field label="Client Name"><input type="text" placeholder="e.g. Sunshine School" value={form.client} onChange={e=>setForm({...form,client:e.target.value})} style={iSt}/></Field>
+          <Field label="Category"><select value={form.category} onChange={e=>setForm({...form,category:e.target.value})} style={iSt}>{INCOME_CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></Field>
+          <Field label="Amount (₹)"><input type="number" placeholder="0" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})} style={iSt}/></Field>
+          <Field label="Description"><input type="text" placeholder="e.g. April music classes" value={form.description} onChange={e=>setForm({...form,description:e.target.value})} style={iSt}/></Field>
+        </div>
+        <div style={{marginTop:14}}><Btn onClick={submit} variant="primary" disabled={busy}>{busy?"Saving…":"Raise Invoice"}</Btn></div>
+      </Card>
+
+      {/* Payment modal */}
+      {payForm&&(
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:100,display:"flex",alignItems:"center",justifyContent:"center"}}>
+          <div style={{background:C.white,borderRadius:12,padding:24,width:360,maxWidth:"95vw",boxShadow:"0 8px 32px rgba(0,0,0,0.2)"}}>
+            <h3 style={{margin:"0 0 12px",fontFamily:"Georgia,serif"}}>Log Payment</h3>
+            <p style={{margin:"0 0 14px",fontSize:13,color:"#666"}}>Invoice #{payForm.invoiceNo} · {payForm.client} · Total: {fmt(payForm.invoiceAmount)}</p>
+            <Field label="Amount Received (₹)"><input type="number" value={payForm.paidAmount} onChange={e=>setPayForm({...payForm,paidAmount:e.target.value})} style={iSt}/></Field>
+            <div style={{marginTop:10}}><Field label="TDS Deducted (₹)"><input type="number" value={payForm.tdsDeducted} onChange={e=>setPayForm({...payForm,tdsDeducted:e.target.value})} style={iSt} placeholder="0"/></Field></div>
+            <div style={{marginTop:10}}><Field label="Payment Date"><input type="date" value={payForm.paidDate} onChange={e=>setPayForm({...payForm,paidDate:e.target.value})} style={iSt}/></Field></div>
+            {parseFloat(payForm.tdsDeducted)>0&&(
+              <div style={{background:"#EDE7F6",borderRadius:6,padding:"8px 12px",fontSize:12,marginTop:10}}>
+                📌 TDS of {fmt(parseFloat(payForm.tdsDeducted))} noted. Ask {payForm.client} for Form 16A.
+              </div>
+            )}
+            <div style={{display:"flex",gap:10,marginTop:16}}>
+              <Btn onClick={logPayment} variant="primary">Save Payment</Btn>
+              <Btn onClick={()=>setPayForm(null)} variant="ghost">Cancel</Btn>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div style={{display:"flex",gap:8,marginBottom:14,flexWrap:"wrap"}}>
+        {["All","Raised","Partial","Paid"].map(s=>(
+          <button key={s} onClick={()=>setFilter(s)} style={{padding:"5px 14px",borderRadius:20,border:`1px solid ${C.border}`,cursor:"pointer",fontSize:12,background:filter===s?C.teal:C.white,color:filter===s?C.white:C.ink,fontWeight:filter===s?600:400}}>{s}</button>
+        ))}
+      </div>
+
+      {invoices.some(x=>x.tdsDeducted>0)&&(
+        <Section title="TDS by Client">
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:10,marginBottom:8}}>
+            {Object.entries(invoices.filter(x=>x.tdsDeducted>0).reduce((acc,x)=>{acc[x.client]=(acc[x.client]||0)+(x.tdsDeducted||0);return acc;},{})).map(([client,tds])=>(
+              <div key={client} style={{background:"#EDE7F6",border:"1px solid #B39DDB",borderRadius:8,padding:"10px 14px",display:"flex",justifyContent:"space-between"}}>
+                <span style={{fontSize:13}}>{client}</span>
+                <b style={{color:"#7B5EA7"}}>{fmt(tds)}</b>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      <SimpleTable cols={["Inv #","Date","Client","Category","Amount","Paid","TDS","Status","Actions"]}
+        rows={filtered.map(x=>{
+          const sc={Raised:C.marigold,Partial:C.coral,Paid:C.success}[x.status]||C.ink;
+          return [
+            <span style={{fontFamily:"monospace",fontSize:11}}>{x.invoiceNo}</span>,
+            fmtDate(x.date),x.client,x.category,fmt(x.amount),
+            x.paidAmount>0?<span style={{color:C.success}}>{fmt(x.paidAmount)}</span>:"—",
+            x.tdsDeducted>0?<span style={{color:"#7B5EA7",fontWeight:600}}>{fmt(x.tdsDeducted)}</span>:"—",
+            <span style={{background:sc,color:C.white,padding:"2px 8px",borderRadius:12,fontSize:11,fontWeight:600}}>{x.status}</span>,
+            <div style={{display:"flex",gap:6}}>
+              {x.status!=="Paid"&&<button onClick={()=>setPayForm({id:x.id,invoiceNo:x.invoiceNo,client:x.client,invoiceAmount:x.amount,paidAmount:x.paidAmount||"",tdsDeducted:x.tdsDeducted||"",paidDate:today()})} style={{fontSize:11,padding:"3px 8px",background:C.teal,color:C.white,border:"none",borderRadius:4,cursor:"pointer"}}>Log Payment</button>}
+              <button onClick={()=>{if(confirm("Delete invoice?"))delInvoice(x.id);}} style={{background:"none",border:"none",cursor:"pointer",color:C.danger,fontSize:14}}>✕</button>
+            </div>
+          ];
+        })}
+        empty="No invoices raised yet."
+      />
+    </div>
+  );
+}
+
+// ── Reports Tab ───────────────────────────────────────────────────────────────
+function ReportsTab({income,expenses,invoices}) {
+  const [period,setPeriod]=useState("Monthly");
+  const fi=income.filter(x=>inPeriod(x.date,period));
+  const fe=expenses.filter(x=>inPeriod(x.date,period));
+  const totalInc=fi.reduce((s,x)=>s+x.amount,0);
+  const totalExp=fe.reduce((s,x)=>s+x.amount,0);
+  const net=totalInc-totalExp;
+  const incByCat={},expByCat={},incByLoc={};
+  fi.forEach(x=>{incByCat[x.category]=(incByCat[x.category]||0)+x.amount;incByLoc[x.location]=(incByLoc[x.location]||0)+x.amount;});
+  fe.forEach(x=>{expByCat[x.category]=(expByCat[x.category]||0)+x.amount;});
+  const totalTDS=invoices.reduce((s,x)=>s+(x.tdsDeducted||0),0);
+  return (
+    <div>
+      <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20,flexWrap:"wrap"}}>
+        <h2 style={{margin:0,fontFamily:"Georgia,serif"}}>Reports</h2>
+        <PeriodPicker value={period} onChange={setPeriod}/>
+      </div>
+      <Section title={`Income Statement — ${period}`}>
+        <div style={{background:C.white,border:`1px solid ${C.border}`,borderRadius:10,overflow:"hidden"}}>
+          <StatRow label="Gross Revenue" value={fmt(totalInc)} bold color={C.teal}/>
+          {Object.entries(incByCat).sort((a,b)=>b[1]-a[1]).map(([cat,amt])=><StatRow key={cat} label={`  └ ${cat}`} value={fmt(amt)} sub/>)}
+          <StatRow label="Total Expenses" value={`(${fmt(totalExp)})`} bold color={C.danger}/>
+          {Object.entries(expByCat).sort((a,b)=>b[1]-a[1]).map(([cat,amt])=><StatRow key={cat} label={`  └ ${cat}`} value={`(${fmt(amt)})`} sub/>)}
+          <StatRow label="Net Profit / (Loss)" value={fmt(net)} bold color={net>=0?C.success:C.danger} highlight/>
+        </div>
+      </Section>
+      <Section title={`Revenue by Location — ${period}`}>
+        <div style={{background:C.white,border:`1px solid ${C.border}`,borderRadius:10,overflow:"hidden"}}>
+          {Object.entries(incByLoc).sort((a,b)=>b[1]-a[1]).map(([loc,amt])=><StatRow key={loc} label={loc} value={fmt(amt)}/>)}
+          {Object.keys(incByLoc).length===0&&<p style={{padding:"14px 16px",color:"#888",fontSize:13}}>No data for this period.</p>}
+        </div>
+      </Section>
+      <Section title="TDS Summary (All Time)">
+        <div style={{background:"#EDE7F6",border:"1px solid #B39DDB",borderRadius:10,overflow:"hidden"}}>
+          <StatRow label="Total TDS Deducted" value={fmt(totalTDS)} bold color="#7B5EA7"/>
+          {Object.entries(invoices.filter(x=>x.tdsDeducted>0).reduce((acc,x)=>{acc[x.client]=(acc[x.client]||0)+(x.tdsDeducted||0);return acc;},{})).sort((a,b)=>b[1]-a[1]).map(([c,t])=><StatRow key={c} label={`  └ ${c}`} value={fmt(t)} sub/>)}
+          {totalTDS===0&&<p style={{padding:"14px 16px",color:"#888",fontSize:13}}>No TDS recorded yet.</p>}
+        </div>
+      </Section>
+      <Section title="Quick Metrics">
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:12}}>
+          <KpiCard label="Expense Ratio" value={totalInc>0?`${((totalExp/totalInc)*100).toFixed(1)}%`:"—"} color={C.marigold} icon="📊"/>
+          <KpiCard label="Profit Margin" value={totalInc>0?`${((net/totalInc)*100).toFixed(1)}%`:"—"} color={net>=0?C.success:C.danger} icon="📈"/>
+          <KpiCard label="Invoices Raised" value={invoices.length} color={C.teal} icon="📋"/>
+          <KpiCard label="Pending TDS Receipts" value={invoices.filter(x=>x.tdsDeducted>0&&x.status!=="Paid").length} color="#7B5EA7" icon="🏛️"/>
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+// ── Shared UI ─────────────────────────────────────────────────────────────────
+function KpiCard({label,value,color,icon,sub}){return(<div style={{background:C.white,border:`1px solid ${C.border}`,borderRadius:10,padding:16,borderLeft:`4px solid ${color}`}}><div style={{fontSize:22,marginBottom:4}}>{icon}</div><div style={{fontSize:20,fontWeight:700,color}}>{value}</div><div style={{fontSize:12,color:"#888",marginTop:2}}>{label}</div>{sub&&<div style={{fontSize:11,color:"#aaa",marginTop:2}}>{sub}</div>}</div>);}
+function Section({title,children}){return(<div style={{marginBottom:24}}><h3 style={{fontFamily:"Georgia,serif",fontSize:16,margin:"0 0 10px",color:C.ink,borderBottom:`2px solid ${C.border}`,paddingBottom:6}}>{title}</h3>{children}</div>);}
+function Card({children,style}){return <div style={{background:C.white,border:`1px solid ${C.border}`,borderRadius:10,padding:18,...style}}>{children}</div>;}
+function Field({label,children}){return(<div><label style={{fontSize:11,fontWeight:600,color:"#888",display:"block",marginBottom:4,textTransform:"uppercase",letterSpacing:0.5}}>{label}</label>{children}</div>);}
+function Btn({children,onClick,variant="ghost",disabled}){const s={primary:{background:C.teal,color:C.white,border:"none"},danger:{background:C.coral,color:C.white,border:"none"},ghost:{background:C.white,color:C.ink,border:`1px solid ${C.border}`}};return(<button onClick={onClick} disabled={disabled} style={{...s[variant],padding:"8px 18px",borderRadius:6,cursor:disabled?"not-allowed":"pointer",fontSize:13,fontWeight:600,opacity:disabled?0.7:1}}>{children}</button>);}
+function PeriodPicker({value,onChange}){return(<div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{PERIODS.map(p=>(<button key={p} onClick={()=>onChange(p)} style={{padding:"5px 12px",borderRadius:20,border:`1px solid ${C.border}`,cursor:"pointer",fontSize:12,background:value===p?C.coral:C.white,color:value===p?C.white:C.ink,fontWeight:value===p?700:400}}>{p}</button>))}</div>);}
+function SimpleTable({cols,rows,empty}){if(rows.length===0)return <p style={{color:"#999",fontSize:13,padding:"12px 0"}}>{empty}</p>;return(<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}><thead><tr style={{background:C.mist}}>{cols.map((c,i)=><th key={i} style={{padding:"8px 10px",textAlign:"left",fontWeight:600,fontSize:11,color:"#888",textTransform:"uppercase",letterSpacing:0.5,whiteSpace:"nowrap"}}>{c}</th>)}</tr></thead><tbody>{rows.map((row,i)=>(<tr key={i} style={{borderBottom:`1px solid ${C.border}`,background:i%2===0?C.white:C.cream}}>{row.map((cell,j)=><td key={j} style={{padding:"9px 10px",verticalAlign:"middle"}}>{cell}</td>)}</tr>))}</tbody></table></div>);}
+function StatRow({label,value,bold,color,highlight,sub}){return(<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:highlight?"12px 16px":"9px 16px",background:highlight?C.soft:"transparent",borderTop:highlight?`1px solid ${C.border}`:"none"}}><span style={{fontSize:sub?12:13,color:sub?"#888":C.ink,fontWeight:bold?700:400}}>{label}</span><span style={{fontSize:bold?15:13,fontWeight:bold?700:500,color:color||C.ink}}>{value}</span></div>);}
+
+const iSt={width:"100%",padding:"7px 10px",border:`1px solid #DDD5CB`,borderRadius:6,fontSize:13,background:"#FFFFFF",boxSizing:"border-box",outline:"none",color:"#2C2C3A"};
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
